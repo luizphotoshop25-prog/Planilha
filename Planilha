@@ -1,0 +1,177 @@
+function onOpen() {
+  var ui = SpreadsheetApp.getUi();
+  ui.createMenu("📌 Flashcard")
+    .addItem("Mostrar dados do cliente", "mostrarFlashcard")
+    .addToUi();
+}
+
+function mostrarFlashcard() {
+  var sheet = SpreadsheetApp.getActiveSpreadsheet().getActiveSheet();
+  var cell = sheet.getActiveCell();
+  var row = cell.getRow();
+  var col = cell.getColumn();
+
+  if (col == 3 && row >= 3) {
+    var nome = sheet.getRange(row, 3).getValue();
+    var email = sheet.getRange(row, 4).getValue();
+    var telefone = sheet.getRange(row, 5).getValue();
+    var observacoes = sheet.getRange(row, 6).getValue();
+    var fotos = sheet.getRange(row, 7).getValue();
+
+    if (nome != "") {
+      // prepara link do WhatsApp (se possível)
+      var telefoneLimpo = formatPhoneForWhatsApp(String(telefone || ""));
+      var waLink = telefoneLimpo ? "https://wa.me/" + telefoneLimpo : null;
+
+      var html = `
+        <div style="
+          font-family: Arial, sans-serif; 
+          border-radius: 14px; 
+          padding: 20px; 
+          background: #ffffff; 
+          box-shadow: 0 6px 16px rgba(0,0,0,0.25);
+          width: 420px;
+          max-height: 560px;
+          overflow-y: auto;
+        ">
+          <h2 style="margin:0 0 15px; color:#4285f4; display:flex; align-items:center;">
+            📌 <span style="margin-left:8px;">Cliente</span>
+          </h2>
+          
+          <div style="padding:6px 0; border-bottom:1px solid #eee;">
+            <b>👤 Nome:</b> ${escapeHtml(nome)}
+          </div>
+          <div style="padding:6px 0; border-bottom:1px solid #eee;">
+            <b>📧 Email:</b> ${escapeHtml(email) || "—"}
+          </div>
+          <div style="padding:6px 0; border-bottom:1px solid #eee;">
+            <b>📱 Telefone:</b> 
+            ${ telefoneLimpo 
+                ? `<span style="margin-right:8px;">${escapeHtml(formatDisplayPhone(telefoneLimpo))}</span>
+                   <a href="${waLink}" target="_blank" rel="noopener" 
+                      style="display:inline-block; padding:6px 10px; border-radius:8px; text-decoration:none; 
+                             font-weight:bold; border:1px solid #dcdcdc;">
+                      💬 Conversar no WhatsApp
+                   </a>`
+                : (telefonoIsEmpty(telefone) ? "—" : escapeHtml(telefone))
+            }
+          </div>
+          <div style="padding:6px 0; border-bottom:1px solid #eee;">
+            <b>📷 Fotos contratadas:</b> ${fotos || "—"}
+          </div>
+
+          <div style="
+            margin-top:15px; 
+            padding:12px; 
+            background:#fff9c4; 
+            border-left:4px solid #f4b400;
+            border-radius:8px;
+          ">
+            <p style="margin:0;"><b>📝 Observações:</b></p>
+            <p style="margin:4px 0 0; white-space:pre-line; color:#333;">${escapeHtml(observacoes) || "—"}</p>
+          </div>
+
+          <div style="text-align:right; margin-top:20px;">
+            <button onclick="google.script.host.close()" 
+              style="padding:8px 18px; border:none; background:#4285f4; 
+              color:white; font-weight:bold; border-radius:8px; cursor:pointer;
+              transition:0.3s;">
+              Fechar
+            </button>
+          </div>
+        </div>
+      `;
+
+      var userInterface = HtmlService.createHtmlOutput(html)
+        .setWidth(440)
+        .setHeight(580);
+      SpreadsheetApp.getUi().showModalDialog(userInterface, "Flashcard do Cliente");
+    } else {
+      SpreadsheetApp.getUi().alert("⚠️ Nenhum cliente selecionado.");
+    }
+  } else {
+    SpreadsheetApp.getUi().alert("⚠️ Selecione o nome do cliente (coluna C).");
+  }
+}
+
+// --- Helpers ---
+
+/**
+ * Normaliza e prepara o telefone para o link do WhatsApp (wa.me).
+ * Remove tudo que não for dígito e adiciona o DDI 55 se necessário.
+ * Retorna uma string com apenas dígitos (ex: "5511915919881") ou "" se inválido.
+ */
+function formatPhoneForWhatsApp(raw) {
+  if (!raw) return "";
+
+  // remove tudo que não for dígito
+  var digits = raw.replace(/\D/g, "");
+
+  // remove zeros à esquerda (caso o usuário tenha colocado)
+  digits = digits.replace(/^0+/, "");
+
+  // se já tem DDI (começa com 55), mantém
+  if (digits.indexOf("55") === 0) {
+    return digits;
+  }
+
+  // se tem 10 ou 11 dígitos (DDD + número), adiciona o 55
+  if (digits.length === 10 || digits.length === 11) {
+    return "55" + digits;
+  }
+
+  // se tiver outros comprimentos, ainda assim tenta devolver com 55
+  if (digits.length >= 8 && digits.length <= 13) {
+    return "55" + digits;
+  }
+
+  // inválido
+  return "";
+}
+
+/**
+ * Formata o telefone para exibição no pop-up (apenas para ficar legível).
+ * Recebe a string com DDI (ex: 5511915919881) e retorna algo como +55 11 91591-9881
+ */
+function formatDisplayPhone(phoneDigits) {
+  if (!phoneDigits) return "";
+  // remove não dígitos só por segurança
+  var d = phoneDigits.replace(/\D/g, "");
+  // se começa com 55
+  if (d.indexOf("55") === 0) {
+    var rest = d.slice(2);
+    // se for 11 dígitos (9xxxx-xxxx)
+    if (rest.length === 11) {
+      return "+55 " + rest.slice(0,2) + " " + rest.slice(2,7) + "-" + rest.slice(7);
+    }
+    // se for 10 dígitos (fixo)
+    if (rest.length === 10) {
+      return "+55 " + rest.slice(0,2) + " " + rest.slice(2,6) + "-" + rest.slice(6);
+    }
+    // fallback
+    return "+" + d;
+  }
+  return "+" + d;
+}
+
+/**
+ * Pequena verificação para exibir "—" quando a célula está vazia
+ */
+function telefonoIsEmpty(tel) {
+  if (tel === null || tel === undefined) return true;
+  if (String(tel).trim() === "") return true;
+  return false;
+}
+
+/**
+ * Escapa texto para inserir no HTML (evita problemas se campo contém < ou & etc).
+ */
+function escapeHtml(text) {
+  if (text === null || text === undefined) return "";
+  return String(text)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
